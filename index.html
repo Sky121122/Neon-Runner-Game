@@ -110,6 +110,11 @@ h2{font:clamp(42px,7.5vh,78px)/1 Speed;text-transform:uppercase;letter-spacing:-
 .card{margin:auto;max-width:100%}
 @media(max-height:520px){.controlset{gap:3px}.choice{height:32px}.overlay{padding:5px}.card{gap:7px}.card strong{font-size:26px}}
 @media(max-width:370px){nav .brand{font-size:11px;gap:4px;letter-spacing:1px}}
+.controlset .density{grid-template-columns:repeat(3,minmax(0,1fr))}
+.controlset small{letter-spacing:0;font:12px Mono;color:var(--lime)}
+.controlset .density button{font-size:14px}
+@media(max-height:760px){.card{gap:12px;padding:18px}.choice{height:34px}.guide{gap:10px}.card p{font-size:12px}}
+@media(max-height:480px){.card{gap:7px;padding:10px}.choice{height:30px}.card .controlset{gap:3px}.card h2{font-size:24px}}
 </style></head>
 <body><canvas id="world"></canvas><main id="ui"></main><div id="damage"></div><script>console.warn('Scripts "build/three.js" and "build/three.min.js" are deprecated with r150+, and will be removed with r160. Please use ES Modules or alternatives: https://threejs.org/docs/index.html#manual/en/introduction/Installation'),
 /**
@@ -431,11 +436,14 @@ const T=THREE, $=id=>document.getElementById(id),screen3=$('world'),ui=$('ui'),
  frac=x=>x-floor(x),hash=i=>frac(sin(i*43.77+12.363)*43758.545),
  rgb=h=>new C(h).convertLinearToSRGB(),fmt=d=>floor(d).toLocaleString('en-IN');
 const models=['Starter Jet','Valkyrie Mk.II','Hyperion X','Aether Blade','Nova Interceptor','Chronos Phantom','Omega Apex'],
- limits=[0,100000,250000,500000,1000000,1500000,2000000],
+ limits=[0,5000,7000,10000,13000,16000,20000],
  phases=['Neon green','Orange','Lime','Cyan','Pink','Yellow','Red','Green','Blue'],
  palette=[0x24ff9a,0xff821e,0xbaff19,0x1deaff,0xff47ce,0xffe637,0xff233d,0x33ef42,0x337bff].map(rgb);
-const save={best:0,pick:0,mute:false,enhanced:false};
+const save={best:0,pick:0,mute:false,enhanced:false,density:0};
 try{Object.assign(save,JSON.parse(localStorage.infiniteGrid1||'{}'))}catch{}
+const densityNames=['Normal','Medium','Pro'],densityRates=[.40,.70,1];
+if(![0,1,2].includes(save.density))save.density=0;
+let flightDensity=save.density;
 if(!(limits[save.pick]<=save.best))save.pick=0;
 function persist(){try{localStorage.infiniteGrid1=JSON.stringify(save)}catch{}}
 const startSpeed=300/3.6;
@@ -449,7 +457,7 @@ const scene=new T.Scene(),camera=new T.PerspectiveCamera(64,1,.16,520),U={neon:{
 function material(vertexShader,fragmentShader,opts={}){return new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:U,...opts})}
 function add(p,g,m){let o=new T.Mesh(g,m);p.add(o);return o}
 const quad=new T.PlaneGeometry(2,2),qv='varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}';
-let W,H,ar,portrait,cap=touch?1160:1980,loadTime=0,samples=0,stable=0;
+let W,H,ar,portrait,cap=touch?1800:2560,loadTime=0,samples=0,stable=0;
 
 // Single monochrome atlas. Channel R carries the light tubes, G their glow.
 const posters=['SKY BUILDING','THANKS FOR PLAYING','HOTEL','MOTEL','SALLON','SAKET','RESTAURANT','HANGOR','CLUB','BAR','OPEN','007','03'];
@@ -498,7 +506,17 @@ void main(){
  c*=1.-.51*dot(r,r);
  gl_FragColor=vec4(c,1.);
 }`,post);
+// Mirror only the city instance batch. No duplicate geometry or floor feedback.
+const mirror=new T.WebGLRenderTarget(1,1),mirrorCam=new T.PerspectiveCamera();
+mirrorCam.layers.set(1);
+U.reflected={value:mirror.texture};
+U.viewportSize={value:new T.Vector2()};
 function draw(){
+ mirrorCam.projectionMatrix.copy(camera.projectionMatrix);
+ mirrorCam.position.copy(camera.position);mirrorCam.position.y*=-1;
+ mirrorCam.quaternion.copy(camera.quaternion);
+ mirrorCam.quaternion.x*=-1;mirrorCam.quaternion.z*=-1;
+ renderer.setRenderTarget(mirror);renderer.render(scene,mirrorCam);
  renderer.setRenderTarget(full);renderer.render(scene,camera);
  // Preserve jet silhouette when the chase camera passes through a tower.
  renderer.autoClear=false;renderer.clearDepth();renderer.render(flightLayer,camera);renderer.autoClear=true;
@@ -507,6 +525,8 @@ function draw(){
 }
 function sizeBuffers(){
  const d=min(devicePixelRatio||1,cap/max(W,H)),w=max(2,floor(W*d)),h=max(2,floor(H*d));
+ U.viewportSize.value.set(w,h);
+ mirror.setSize(max(1,floor(w/3)),max(1,floor(h/3)));
  renderer.setSize(w,h,false);full.setSize(w,h);glow.setSize(max(1,w>>2),max(1,h>>2));
  px.value.set(1/glow.width,1/glow.height);U.pixel.value=d
 }
@@ -522,7 +542,7 @@ function adapt(ms){
  let avg=loadTime/samples,old=cap;loadTime=samples=0;
  stable=avg<17.7?stable+1:0;
  if(avg>21)cap=max(touch?720:960,floor(min(cap,max(W,H)*devicePixelRatio)*.84));
- else if(stable>=5){cap=min(touch?1510:2400,floor(cap*1.12));stable=0}
+ else if(stable>=5){cap=min(touch?2560:2560,floor(cap*1.12));stable=0}
  if(old!==cap&&min(cap,max(W,H)*devicePixelRatio)!==min(old,max(W,H)*devicePixelRatio))sizeBuffers()
 }
 const sky=add(scene,quad,material(qv,`varying vec2 v;uniform float day,clock,intro;uniform vec3 neon;
@@ -558,7 +578,7 @@ vec3 haze(vec3 c,float z){
 float line(float d,float w,float aa){return 1.-smoothstep(w,w+aa,d);}
 `;
 const floorMat=material(`varying vec3 pos;void main(){pos=position;gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);}`,common+`
-varying vec3 pos;uniform vec2 pilot;
+varying vec3 pos;uniform vec2 pilot,viewportSize;uniform sampler2D reflected;
 void main(){
  vec2 p=pos.xz+pilot;float z=length(pos.xz);
  vec2 f=abs(fract(p/6.+.5)-.5)*6.;
@@ -575,6 +595,12 @@ void main(){
  base+=vec3(.041,.061,.095)*line(abs(min(f.x,f.y)-.22),.052,min(aa.x,aa.y))*fade;
  base+=neon*(stroke*(.61+.36*pulse)*fade+.095+.24*exp(-conduit*.93));
  base+=neon*line(abs(conduit-.44),.05,min(aa.x,aa.y))*.53*fade;
+ // Grazing angles pick up more reflected neon. Vary gloss per tile.
+ vec2 uv=gl_FragCoord.xy/viewportSize;
+ uv.y=1.-uv.y;
+ float fresnel=pow(1.-abs(normalize(cameraPosition-pos).y),2.);
+ vec3 refl=texture2D(reflected,uv).rgb;
+ base+=refl*(.24+.36*fresnel)*(.79+.21*plate)*(1.-smoothstep(74.,165.,z));
  base*=1.-.84*exp(-length(pos.xz)*.45);
  gl_FragColor=vec4(haze(base,z),1.);
 }`);
@@ -665,6 +691,14 @@ void main(){
  float strength=kind>.5?1.1:.46+.49*seed;
  c+=neon*(rim*strength+exp(-e*2.31)*.24+.055);
  c+=vec3(.56,.25,.48)*smoothstep(0.,95.,wp.y)*.27;
+ vec3 norm=normalize(cross(dFdx(wp),dFdy(wp)));
+ vec3 view=normalize(cameraPosition-wp);
+ vec3 key=normalize(vec3(.56,.64,-.53));
+ float facing=max(dot(key,norm),0.);
+ float glint=pow(max(0.,dot(reflect(-key,norm),view)),22.);
+ float edge=pow(1.-clamp(dot(view,norm),0.,1.),3.);
+ c+=vec3(1.,.66,.44)*(.044+.115*day)*facing+glint*vec3(.51,.34,.21);
+ c+=edge*(.065*neon+vec3(.048,.062,.106));
  gl_FragColor=vec4(haze(c,z),1.);
 }`);
 const cube=new T.BoxGeometry(),scratch=new T.Object3D(),meta=new C();
@@ -700,7 +734,10 @@ void main(){
  vec3 env=mix(vec3(.102,.055,.24),vec3(.78,.89,1.),smoothstep(.1,.75,R.y));
  vec3 paint=base*(.31+.48*max(0.,N.y)+.31*max(0.,dot(N,normalize(vec3(.84,.5,-.6))))+.1*day);
  paint+=env*(.108+.46*fres)+vec3(.52,.29,.84)*pow(1.-abs(R.y),7.)*.42+spec*.69;
- paint+=neon*.19*max(0.,-N.y);
+ paint+=neon*.22*max(0.,-N.y);
+ float rim=pow(max(dot(N,normalize(vec3(-.84,.34,-.6))),0.),3.);
+ paint+=vec3(.14,.43,.95)*rim*.58+vec3(1.,.63,.37)*spec*.32;
+ paint+=neon*pow(1.-abs(R.y),12.)*.21;
  if(lit>.5)paint=lit<1.5?mix(neon,vec3(1.),.28):base;
  gl_FragColor=vec4(paint,1.);
 }`,{side:T.DoubleSide});
@@ -884,7 +921,8 @@ const hearts=Array.from({length:16},()=>{
 const side=9,span=108,districts=Array.from({length:side*side},()=>({
  a:NaN,b:NaN,lots:Array.from({length:9},()=>({}))
 }));
-const towers=batch(4608),collected=new Set(),mod=(v,m)=>(v%m+m)%m;
+const towers=batch(4608);towers.layers.enable(1);
+const collected=new Set(),mod=(v,m)=>(v%m+m)%m;
 let centerI=NaN,centerJ=NaN;
 function rand2(a,b,k){
  let n=Math.imul(a,0x1f123bb5)^Math.imul(b,0x5f356495)^Math.imul(k,0x9e3779b9);
@@ -905,6 +943,7 @@ function populate(c,a,b){
   q.sign=rand2(u,v,8)<.5?-1:1;
   // Local launch plaza only. It ends after 120 m.
   if(abs(q.x)<19&&q.z<36&&q.z>-120)q.x=(q.x<0?-1:1)*(22+5*q.seed);
+  q.rank=rand2(u,v,10);
   q.heart=q.type==='tower'&&rand2(u,v,9)<.043;
   q.warn=false
  }
@@ -986,6 +1025,8 @@ function emitLot(q,X,Z,t){
   }
  }
 }
+// A skipped lot remains a low rooftop, safely below the flight envelope.
+function activeLot(q){return q.rank<densityRates[flightDensity]}
 function collisions(){
  probing=true;
  const a=floor(x/span),b=floor(z/span);
@@ -994,7 +1035,7 @@ function collisions(){
   for(const q of c.lots){
    let X=q.x-x,Z=q.z-z;
    if(abs(X)>35||abs(Z)>19){q.warn=false;continue}
-   emitLot(q,X,Z,age);
+   if(activeLot(q))emitLot(q,X,Z,age);
    if(q.heart&&life>0&&life<3&&!collected.has(q.id)){
     const dx=X+q.sign*(q.w*.5+5.55);
     if(dx*dx+Z*Z<11.56){life++;collected.add(q.id);sound.sound(false);notify('Hull restored',1.05)}
@@ -1015,7 +1056,8 @@ function renderCity(menu){
    let X=q.x-px,Z=q.z-pz,depth=X*fx+Z*fz;
    if(depth< -31||X*X+Z*Z>363*363||abs(X*fz-Z*fx)>(depth+25)*tanHalf+39)continue;
    if(menu&&abs(X)<max(20,abs(Z)*.18))continue;
-   emitLot(q,X,Z,menu?clock:age);
+   if(menu||activeLot(q))emitLot(q,X,Z,menu?clock:age);
+   else if(depth>0)block(towers,X,.65+q.seed,Z,q.w,1.3+2*q.seed,q.d,q.seed);
    if(!menu&&q.heart&&depth<145&&depth>-2&&hi<hearts.length&&!collected.has(q.id)){
     const o=hearts[hi++];o.visible=true;o.position.set(X+q.sign*(q.w*.5+5.55),9.55+.56*sin(age*4),Z);
     o.rotation.y=-camHeading+.49*sin(age*3);
@@ -1111,6 +1153,12 @@ const button=(key,text,cls='outline',label=key)=>'<button class="'+cls+'" data-k
  playBtn=(t='Start flight')=>button('start',icon('play')+t,'primary'),
  brand='<div class="brand">'+icon('logo')+' NEON RUNNER</div>', help=()=>button('help',icon('settings'),'icon','Settings'),
  modal=inside=>'<div class="overlay"><section class="card">'+inside+'</section></div>';
+function densityPanel(){
+ const desc=['Fewer obstacles','Medium obstacles','All obstacles'];
+ const buttons=densityNames.map((name,i)=>button('density'+i,name,'choice'+(i===save.density?' chosen':''))).join('');
+ const pending=mode==='pause'&&flightDensity!==save.density;
+ return '<div class="controlset"><span>OBSTACLES</span><div class="row density">'+buttons+'</div><small>'+desc[save.density]+(pending?' · Applies on restart':'')+'</small></div>'
+}
 function controls(){
  return '<div class="controlset"><span>STEERING</span><div class="row">'+['Normal','Enhanced'].map((t,i)=>button(i?'enhanced':'normal',t,'choice'+(i===+save.enhanced?' chosen':''))).join('')+'</div></div>'
 }
@@ -1129,11 +1177,11 @@ function overlay(){
  }else if(mode==='run'||mode==='crash'){
  html='<div class="status"><div class="bank" id="hp"></div><div class="row">'+vol()+round('pause')+'</div></div><div class="distance"><span id="met"></span> <small>m</small></div><div class="badge"><i class="dot" id="dot"></i><span id="color"></span><span id="timer"></span><span class="micro" id="tod"></span></div><div class="instrument"><span id="spd"></span><span id="alt"></span></div><div id="toast"></div>'
  }else if(mode==='help'){
- html=modal('<h2>Settings</h2>'+controls()+'<div class="guide">'+icon('move')+'<p>Hold either side or use A / D or the left and right arrows. Release to fly straight.</p>'+icon('roll')+'<p>'+(save.enhanced?'Turn continuously. Drag near the center for small corrections or toward the edge for tight turns.':'Turn up to 90° per hold. Release and press again to turn further.')+' Hold for automatic rolls.</p>'+icon('heart')+'<p>Collect pink hearts near buildings to repair damage.</p></div>'+button('home','Done','primary'))
+ html=modal('<h2>Settings</h2>'+controls()+densityPanel()+'<div class="guide">'+icon('move')+'<p>Hold either side or use A / D or the left and right arrows. Release to fly straight.</p>'+icon('roll')+'<p>'+(save.enhanced?'Turn continuously. Drag near the center for small corrections or toward the edge for tight turns.':'Turn up to 90° per hold. Release and press again to turn further.')+' Hold for automatic rolls.</p>'+icon('heart')+'<p>Collect pink hearts near buildings to repair damage.</p></div>'+button('home','Done','primary'))
  }else if(mode==='pause'||mode==='over'){
  const end=mode==='over';
  html=modal('<div class="tag">'+(end?'Flight report':'Flight control')+'</div><h2>'+(end?'Flight ended':'Paused')+'</h2><strong>'+fmt(dist)+' m</strong><p>Best flight &nbsp; '+fmt(save.best)+' m</p>'+
- (end?'':controls())+(end?playBtn('Fly again'):button('resume',icon('play')+'Resume','primary'))+'<div class="row">'+(end?button('hangar','Hangar'):button('start','Restart'))+button('home','Home')+'</div>'+button('audio',icon(save.mute?'mute':'sound')+(save.mute?'Sound off':'Sound on'),'audio'))
+ (end?'':controls()+densityPanel())+(end?playBtn('Fly again'):button('resume',icon('play')+'Resume','primary'))+'<div class="row">'+(end?button('hangar','Hangar'):button('start','Restart'))+button('home','Home')+'</div>'+button('audio',icon(save.mute?'mute':'sound')+(save.mute?'Sound off':'Sound on'),'audio'))
  }
  ui.innerHTML=html;if(mode==='run')hud()
 }
@@ -1155,6 +1203,7 @@ function hud(){
  putText('toast',age<until?toast:'')
 }
 function start(){
+ flightDensity=save.density;
  age=dist=bank=x=z=heading=camHeading=cameraBank=shake=flash=immune=dying=until=phase=roll=rollForce=0;
  speed=startSpeed;life=3;sparkAge=1;rollTime=1;lastDirection=turnRate=0;lastChange=-9;
  collected.clear();for(const c of districts)for(const q of c.lots)q.warn=false;
@@ -1168,6 +1217,7 @@ ui.onclick=e=>{
  let k=e.target.closest('button')?.dataset.key;if(k===undefined||mode==='crash')return;
  sound.init();
  if(k==='audio'){save.mute=!save.mute;persist();sound.sync();overlay()}
+ else if(/^density[012]$/.test(k)){save.density=Number(k.slice(-1));persist();overlay()}
  else if(k==='normal'||k==='enhanced'){save.enhanced=k==='enhanced';persist();overlay()}
  else if(k==='start')start();
  else if(k==='home')show('menu');
